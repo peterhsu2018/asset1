@@ -225,13 +225,13 @@
             <div class="card">
                 <div class="section-header">
                     <h2>📈 股票 / ETF 投資部位</h2>
-                    <span class="hint">台股加 .TW (如 2330.TW)，美股直接輸入代號 (如 VOO)</span>
+                    <span class="hint">台股加 .TW (如 2330.TW)，美股用連字號 (如 BRK-B、VOO)</span>
                 </div>
                 <form onsubmit="addStockHolding(event)" class="form-row">
                     <input type="text" id="stockBroker" placeholder="券商 (如: IBKR)" required class="col-3">
-                    <input type="text" id="stockSymbol" placeholder="代號 (2330.TW)" required class="col-3" style="text-transform: uppercase;">
+                    <input type="text" id="stockSymbol" placeholder="代號 (2330.TW 或 BRK-B)" required class="col-3" style="text-transform: uppercase;">
                     <input type="number" id="stockShares" step="any" placeholder="股數" required class="col-3">
-                    <input type="number" id="stockCost" step="any" placeholder="均價(原幣)" required class="col-3">
+                    <input type="number" id="stockCost" step="any" placeholder="均價(選填)" class="col-3">
                     <button type="submit" class="btn-indigo col-12">+ 新增投資部位</button>
                 </form>
                 <div class="table-wrap">
@@ -287,11 +287,21 @@
 
         let appData = JSON.parse(localStorage.getItem('wealthOS_data')) || defaultData;
 
-        // Ensure new fields exist for older saved data
+        // Safe migration: preserve existing data, only add missing fields
         if (!appData.lastInterestApplied) appData.lastInterestApplied = null;
+        if (!Array.isArray(appData.cashAccounts)) appData.cashAccounts = [];
+        if (!Array.isArray(appData.holdings)) appData.holdings = [];
+
         appData.cashAccounts.forEach(acc => {
-            if (acc.annualRate === undefined) acc.annualRate = 0;
+            if (acc.annualRate === undefined || acc.annualRate === null) {
+                acc.annualRate = 0;
+            }
         });
+
+        // If user has no cash accounts at all, optionally seed with defaults (first time only)
+        if (appData.cashAccounts.length === 0) {
+            appData.cashAccounts = JSON.parse(JSON.stringify(defaultData.cashAccounts));
+        }
 
         function saveData() {
             localStorage.setItem('wealthOS_data', JSON.stringify(appData));
@@ -367,7 +377,9 @@
             // 2. 抓取 Yahoo Finance 即時股價 (透過公開 CORS Proxy)
             for (let item of appData.holdings) {
                 try {
-                    const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(item.symbol)}?interval=1d&range=1d`;
+                    // Normalize symbol for Yahoo (ensure BRK-B style)
+                    let yahooSymbol = item.symbol.replace(/\./g, '-');
+                    const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1d`;
                     const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`;
                     const res = await fetch(proxyUrl);
                     const json = await res.json();
@@ -375,7 +387,7 @@
                     const price = yahooData.chart.result[0].meta.regularMarketPrice;
                     if (price) {
                         item.currentPrice = price;
-                        item.currency = (item.symbol.endsWith('.TW') || item.symbol.endsWith('.TWO')) ? 'TWD' : 'USD';
+                        item.currency = (item.symbol.endsWith('.TW') || item.symbol.endsWith('.TWO') || item.symbol.endsWith('-TW') || item.symbol.endsWith('-TWO')) ? 'TWD' : 'USD';
                     }
                 } catch (e) {
                     console.warn(`無法取得 ${item.symbol} 報價，保留舊報價`, e);
@@ -441,18 +453,21 @@
         async function addStockHolding(e) {
             e.preventDefault();
             const broker = document.getElementById('stockBroker').value.trim();
-            const symbol = document.getElementById('stockSymbol').value.trim().toUpperCase();
+            let symbol = document.getElementById('stockSymbol').value.trim().toUpperCase();
+            // Normalize for Yahoo Finance (BRK.B -> BRK-B)
+            symbol = symbol.replace(/\./g, '-');
             const shares = parseFloat(document.getElementById('stockShares').value);
-            const avgCost = parseFloat(document.getElementById('stockCost').value);
-            const currency = (symbol.endsWith('.TW') || symbol.endsWith('.TWO')) ? 'TWD' : 'USD';
+            const avgCostInput = document.getElementById('stockCost').value;
+            const avgCost = avgCostInput ? parseFloat(avgCostInput) : 0;
+            const currency = (symbol.endsWith('.TW') || symbol.endsWith('.TWO') || symbol.endsWith('-TW') || symbol.endsWith('-TWO')) ? 'TWD' : 'USD';
 
             appData.holdings.push({
-                id: Date.now(), broker, symbol, shares, avgCost, currentPrice: avgCost, currency
+                id: Date.now(), broker, symbol, shares, avgCost, currentPrice: avgCost || 0, currency
             });
             e.target.reset();
             saveData();
             renderAll();
-            fetchAllPrices();
+            await fetchAllPrices();
         }
 
         function editStock(id) {
@@ -461,16 +476,14 @@
             const newShares = prompt(`修改「${item.symbol}」持有股數：`, item.shares);
             if (newShares !== null && !isNaN(parseFloat(newShares))) {
                 item.shares = parseFloat(newShares);
-                const newCost = prompt(`修改「${item.symbol}」平均成本 (${item.currency})：`, item.avgCost);
-                if (newCost !== null && !isNaN(parseFloat(newCost))) {
+                const newCost = prompt(`修改「${item.symbol}」平均成本 (${item.currency}) [可留空]：`, item.avgCost);
+                if (newCost !== null && newCost !== '' && !isNaN(parseFloat(newCost))) {
                     item.avgCost = parseFloat(newCost);
-                }
-                const newPrice = prompt(`修改「${item.symbol}」目前市價 (${item.currency}) [若自動抓價失敗可手動填]：`, item.currentPrice);
-                if (newPrice !== null && !isNaN(parseFloat(newPrice))) {
-                    item.currentPrice = parseFloat(newPrice);
                 }
                 saveData();
                 renderAll();
+                // Auto refresh price after edit
+                fetchAllPrices();
             }
         }
 
