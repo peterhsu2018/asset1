@@ -134,8 +134,8 @@
             </div>
             <div class="controls">
                 <div class="rate-box">
-                    <span style="color: var(--text-muted);">USD/TWD:</span>
-                    <input type="number" id="usdRateInput" step="0.01" onchange="manualRateChange()">
+                    <span style="color: var(--text-muted);">USD:</span>
+                    <input type="number" id="usdRateInput" step="0.01" onchange="manualRateChange()" title="USD/TWD 匯率">
                 </div>
                 <button class="btn-primary" onclick="fetchAllPrices()">↻ 更新報價</button>
                 <button class="btn-secondary" onclick="updateSuggestedRates()">↻ 更新建議利率</button>
@@ -178,7 +178,7 @@
                 <div class="chart-wrapper" id="typeChartBox"></div>
             </div>
             <div class="card chart-card">
-                <h3>幣別曝險 (台幣 vs. 美金)</h3>
+                <h3>幣別曝險 (台幣 vs. 外幣)</h3>
                 <div class="chart-wrapper" id="currencyChartBox"></div>
             </div>
             <div class="card chart-card">
@@ -200,6 +200,8 @@
                     <select id="cashCurrency" class="col-2">
                         <option value="TWD">TWD</option>
                         <option value="USD">USD</option>
+                        <option value="AUD">AUD</option>
+                        <option value="JPY">JPY</option>
                     </select>
                     <input type="number" id="cashAmount" step="any" placeholder="餘額" required class="col-3">
                     <input type="number" id="cashRate" step="0.001" placeholder="年利率%" required class="col-3" value="0">
@@ -267,8 +269,8 @@
         };
 
         const defaultData = {
-            usdToTwd: 32.5,
-            lastInterestApplied: null, // ISO date string of last month interest was applied
+            rates: { USD: 32.5, AUD: 21.5, JPY: 0.22 }, // to TWD
+            lastInterestApplied: null,
             cashAccounts: [
                 { id: 1, name: '台灣銀行數位帳戶', currency: 'TWD', amount: 200000, annualRate: 2.075 },
                 { id: 2, name: '國泰銀行', currency: 'TWD', amount: 150000, annualRate: 1.5 },
@@ -288,8 +290,11 @@
 
         let appData = JSON.parse(localStorage.getItem('wealthOS_data')) || defaultData;
 
-        // Safe migration: preserve existing data, only add missing fields
-        if (!appData.lastInterestApplied) appData.lastInterestApplied = null;
+        // Safe migration
+        if (!appData.rates) {
+            appData.rates = { USD: appData.usdToTwd || 32.5, AUD: 21.5, JPY: 0.22 };
+        }
+        if (appData.usdToTwd && !appData.rates.USD) appData.rates.USD = appData.usdToTwd;
         if (!Array.isArray(appData.cashAccounts)) appData.cashAccounts = [];
         if (!Array.isArray(appData.holdings)) appData.holdings = [];
 
@@ -381,13 +386,17 @@
             const statusEl = document.getElementById('lastUpdated');
             statusEl.innerText = '正在更新即時匯率與台美股報價...';
 
-            // 1. 抓取即時 USD/TWD 匯率
+            // 1. 抓取即時匯率 (USD/AUD/JPY → TWD)
             try {
                 const rateRes = await fetch('https://open.er-api.com/v6/latest/USD');
                 const rateData = await rateRes.json();
-                if (rateData && rateData.rates && rateData.rates.TWD) {
-                    appData.usdToTwd = parseFloat(rateData.rates.TWD.toFixed(2));
-                    document.getElementById('usdRateInput').value = appData.usdToTwd;
+                if (rateData && rateData.rates) {
+                    const twd = rateData.rates.TWD;
+                    if (twd) {
+                        appData.rates.USD = parseFloat(twd.toFixed(2));
+                        appData.rates.AUD = parseFloat((twd / rateData.rates.AUD).toFixed(2));
+                        appData.rates.JPY = parseFloat((twd / rateData.rates.JPY).toFixed(4));
+                    }
                 }
             } catch (e) {
                 console.warn('匯率更新失敗，使用目前設定值', e);
@@ -421,13 +430,15 @@
             saveData();
             renderAll();
             const now = new Date();
-            statusEl.innerText = `最後更新時間：${now.toLocaleTimeString()} (匯率 1 USD = ${appData.usdToTwd} TWD)`;
+            const r = appData.rates || {};
+            statusEl.innerText = `最後更新：${now.toLocaleTimeString()} (USD ${r.USD||'-'} / AUD ${r.AUD||'-'} / JPY ${r.JPY||'-'})`;
         }
 
         function manualRateChange() {
             const val = parseFloat(document.getElementById('usdRateInput').value);
             if (val > 0) {
-                appData.usdToTwd = val;
+                if (!appData.rates) appData.rates = {};
+                appData.rates.USD = val;
                 saveData();
                 renderAll();
             }
@@ -497,7 +508,11 @@
                 currentPrice = avgCost;
             }
 
-            const currency = (symbol.endsWith('.TW') || symbol.endsWith('.TWO') || symbol.endsWith('-TW') || symbol.endsWith('-TWO')) ? 'TWD' : 'USD';
+            // Auto detect currency from symbol suffix
+            let currency = 'USD';
+            if (symbol.endsWith('.TW') || symbol.endsWith('.TWO')) currency = 'TWD';
+            else if (symbol.endsWith('.AX')) currency = 'AUD';
+            else if (symbol.endsWith('.T')) currency = 'JPY';
 
             appData.holdings.push({
                 id: Date.now(), broker, symbol, shares, avgCost, currentPrice, currency
@@ -602,21 +617,26 @@
         }
 
         function renderAll() {
-            const rate = appData.usdToTwd;
-            document.getElementById('usdRateInput').value = rate;
+            const rates = appData.rates || { USD: 32.5, AUD: 21.5, JPY: 0.22 };
+            const toTWD = (amount, currency) => {
+                if (currency === 'TWD') return amount;
+                const rate = rates[currency] || 1;
+                return amount * rate;
+            };
+            document.getElementById('usdRateInput').value = rates.USD || 32.5;
 
             let totalCashTWD = 0;
             let totalTwdAssets = 0;
-            let totalUsdAssetsInTwd = 0;
+            let totalForeignAssetsInTwd = 0;
             let institutionMap = {};
 
             const cashTbody = document.getElementById('cashTableBody');
             cashTbody.innerHTML = '';
             appData.cashAccounts.forEach(acc => {
-                const twdVal = acc.currency === 'USD' ? acc.amount * rate : acc.amount;
+                const twdVal = toTWD(acc.amount, acc.currency);
                 totalCashTWD += twdVal;
                 if (acc.currency === 'TWD') totalTwdAssets += twdVal;
-                else totalUsdAssetsInTwd += twdVal;
+                else totalForeignAssetsInTwd += twdVal;
 
                 const instKey = acc.name.split(' ')[0];
                 institutionMap[instKey] = (institutionMap[instKey] || 0) + twdVal;
@@ -644,7 +664,7 @@
             stockTbody.innerHTML = '';
 
             appData.holdings.forEach(h => {
-                const multiplier = h.currency === 'USD' ? rate : 1;
+                const multiplier = rates[h.currency] || 1;
                 const mktValTWD = h.shares * h.currentPrice * multiplier;
                 const costValTWD = h.shares * h.avgCost * multiplier;
                 const pnlTWD = mktValTWD - costValTWD;
@@ -654,7 +674,7 @@
                 totalInvestCostTWD += costValTWD;
 
                 if (h.currency === 'TWD') totalTwdAssets += mktValTWD;
-                else totalUsdAssetsInTwd += mktValTWD;
+                else totalForeignAssetsInTwd += mktValTWD;
 
                 institutionMap[h.broker] = (institutionMap[h.broker] || 0) + mktValTWD;
 
@@ -715,7 +735,7 @@
 
             renderDonutSVG('currencyChartBox', [
                 { label: '台幣資產 (TWD)', value: totalTwdAssets, color: '#34d399' },
-                { label: '美金資產 (USD)', value: totalUsdAssetsInTwd, color: '#fbbf24' }
+                { label: '外幣資產 (USD/AUD/JPY)', value: totalForeignAssetsInTwd, color: '#fbbf24' }
             ]);
 
             renderBarChart('institutionChartBox', institutionMap);
