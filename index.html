@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WealthOS | 個人跨國資產儀表板</title>
+    <style>
+        :root {
+            --bg-primary: #090d16;
+            --bg-card: #111827;
+            --bg-input: #1f2937;
+            --border-color: #1f2937;
+            --border-input: #374151;
+            --text-main: #f8fafc;
+            --text-muted: #9ca3af;
+            --text-dim: #6b7280;
+            --accent-blue: #3b82f6;
+            --accent-blue-hover: #2563eb;
+            --accent-emerald: #10b981;
+            --accent-emerald-hover: #059669;
+            --accent-indigo: #6366f1;
+            --accent-indigo-hover: #4f46e5;
+            --accent-sky: #38bdf8;
+            --accent-amber: #fbbf24;
+            --accent-rose: #f43f5e;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans TC", sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-main);
+            line-height: 1.5;
+            padding: 1.5rem;
+        }
+        .container { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.5rem; }
+        
+        /* Header */
+        header {
+            display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+            gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border-color);
+        }
+        .title-group h1 { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; }
+        .pulse-dot { width: 10px; height: 10px; border-radius: 50%; background-color: var(--accent-emerald); box-shadow: 0 0 8px var(--accent-emerald); }
+        .title-group p { font-size: 0.875rem; color: var(--text-muted); margin-top: 0.25rem; }
+        
+        .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; }
+        .rate-box {
+            background: rgba(31, 41, 55, 0.8); border: 1px solid var(--border-input);
+            padding: 0.4rem 0.75rem; border-radius: 0.5rem; font-size: 0.875rem; display: flex; align-items: center; gap: 0.4rem;
+        }
+        .rate-box input {
+            width: 64px; background: transparent; border: none; color: var(--accent-emerald);
+            font-weight: 700; font-size: 0.9rem; outline: none;
+        }
+        button, .btn-label {
+            cursor: pointer; border: none; border-radius: 0.5rem; font-size: 0.875rem; font-weight: 500;
+            padding: 0.5rem 0.9rem; transition: background 0.15s; display: inline-flex; align-items: center; gap: 0.35rem;
+        }
+        .btn-primary { background: var(--accent-blue); color: #fff; }
+        .btn-primary:hover { background: var(--accent-blue-hover); }
+        .btn-secondary { background: var(--bg-input); color: #e5e7eb; border: 1px solid var(--border-input); }
+        .btn-secondary:hover { background: #374151; }
+        .btn-emerald { background: var(--accent-emerald); color: #fff; width: 100%; justify-content: center; margin-top: 0.5rem; }
+        .btn-emerald:hover { background: var(--accent-emerald-hover); }
+        .btn-indigo { background: var(--accent-indigo); color: #fff; width: 100%; justify-content: center; margin-top: 0.5rem; }
+        .btn-indigo:hover { background: var(--accent-indigo-hover); }
+        .hidden { display: none; }
+
+        /* Cards */
+        .card { background-color: var(--bg-card); border: 1px solid var(--border-color); border-radius: 1rem; padding: 1.25rem; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+        .kpi-label { font-size: 0.875rem; color: var(--text-muted); font-weight: 500; }
+        .kpi-value { font-size: 1.85rem; font-weight: 700; margin-top: 0.4rem; letter-spacing: -0.02em; }
+        .kpi-sub { font-size: 0.78rem; color: var(--text-muted); margin-top: 0.4rem; }
+        .text-sky { color: var(--accent-sky); }
+        .text-indigo { color: #818cf8; }
+        .text-emerald { color: #34d399; }
+        .text-rose { color: var(--accent-rose); }
+
+        /* Charts Grid */
+        .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.25rem; }
+        .chart-card h3 { font-size: 1rem; font-weight: 600; color: #e5e7eb; margin-bottom: 1rem; }
+        .chart-wrapper { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 230px; }
+        .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; margin-top: 1rem; font-size: 0.8rem; color: var(--text-muted); }
+        .legend-item { display: flex; align-items: center; gap: 0.4rem; }
+        .legend-swatch { width: 10px; height: 10px; border-radius: 2px; }
+
+        /* Data Management */
+        .mgmt-grid { display: grid; grid-template-columns: 1fr; gap: 1.25rem; }
+        @media (min-width: 1024px) {
+            .mgmt-grid { grid-template-columns: 5fr 7fr; }
+        }
+        .section-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
+        .section-header h2 { font-size: 1.1rem; font-weight: 600; }
+        .hint { font-size: 0.75rem; color: var(--text-muted); }
+
+        .form-row { display: grid; grid-template-columns: repeat(12, 1fr); gap: 0.5rem; margin-bottom: 1rem; }
+        input[type="text"], input[type="number"], select {
+            background-color: var(--bg-input); border: 1px solid var(--border-input); color: var(--text-main);
+            border-radius: 0.5rem; padding: 0.5rem 0.65rem; font-size: 0.85rem; width: 100%;
+        }
+        input:focus, select:focus { outline: none; border-color: var(--accent-blue); }
+        .col-3 { grid-column: span 3; }
+        .col-4 { grid-column: span 4; }
+        .col-5 { grid-column: span 5; }
+        .col-12 { grid-column: span 12; }
+
+        /* Tables */
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; text-align: left; }
+        th { color: var(--text-muted); font-weight: 500; padding: 0.6rem 0.4rem; border-bottom: 1px solid var(--border-color); }
+        td { padding: 0.65rem 0.4rem; border-bottom: 1px solid rgba(31, 41, 55, 0.6); vertical-align: middle; }
+        .text-right { text-align: right; }
+        .text-center { text-align: center; }
+        .badge {
+            display: inline-block; padding: 0.15rem 0.45rem; border-radius: 0.35rem;
+            font-size: 0.72rem; font-weight: 600; background: #1f2937; color: #d1d5db;
+        }
+        .action-btn {
+            background: transparent; color: var(--text-muted); padding: 0.25rem 0.45rem;
+            font-size: 0.78rem; border: 1px solid var(--border-input); border-radius: 0.35rem;
+        }
+        .action-btn:hover { color: #fff; border-color: #6b7280; }
+        .action-btn.del:hover { color: var(--accent-rose); border-color: var(--accent-rose); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="title-group">
+                <h1><span class="pulse-dot"></span> WealthOS 跨國資產儀表板</h1>
+                <p id="lastUpdated">正在連線取得最新匯率與報價...</p>
+            </div>
+            <div class="controls">
+                <div class="rate-box">
+                    <span style="color: var(--text-muted);">USD/TWD:</span>
+                    <input type="number" id="usdRateInput" step="0.01" onchange="manualRateChange()">
+                </div>
+                <button class="btn-primary" onclick="fetchAllPrices()">↻ 更新報價</button>
+                <button class="btn-secondary" onclick="exportJSON()">匯出備份</button>
+                <label class="btn-secondary btn-label">
+                    匯入還原
+                    <input type="file" id="importFile" accept=".json" class="hidden" onchange="importJSON(event)">
+                </label>
+            </div>
+        </header>
+
+        <!-- 1. 核心數據卡片 -->
+        <div class="kpi-grid">
+            <div class="card">
+                <div class="kpi-label">總資產淨值 (TWD)</div>
+                <div class="kpi-value" id="totalNetWorth">NT$ 0</div>
+                <div class="kpi-sub" id="totalUsdEquiv">約 $0 USD</div>
+            </div>
+            <div class="card">
+                <div class="kpi-label">總現金比例</div>
+                <div class="kpi-value text-sky" id="cashRatio">0.0%</div>
+                <div class="kpi-sub" id="totalCashAmount">現金總額: NT$ 0</div>
+            </div>
+            <div class="card">
+                <div class="kpi-label">總投資市值 (TWD)</div>
+                <div class="kpi-value text-indigo" id="totalInvestValue">NT$ 0</div>
+                <div class="kpi-sub" id="investRatio">佔總資產 0.0%</div>
+            </div>
+            <div class="card">
+                <div class="kpi-label">總未實現損益</div>
+                <div class="kpi-value" id="totalPnL">NT$ 0</div>
+                <div class="kpi-sub" id="totalReturnPct">報酬率: 0.00%</div>
+            </div>
+        </div>
+
+        <!-- 2. 視覺化圖表區 (原生 SVG 繪製，離線與內網皆可穩定顯示) -->
+        <div class="charts-grid">
+            <div class="card chart-card">
+                <h3>資產配置 (現金 vs. 投資)</h3>
+                <div class="chart-wrapper" id="typeChartBox"></div>
+            </div>
+            <div class="card chart-card">
+                <h3>幣別曝險 (台幣 vs. 美金)</h3>
+                <div class="chart-wrapper" id="currencyChartBox"></div>
+            </div>
+            <div class="card chart-card">
+                <h3>各銀行與券商資產分佈 (TWD)</h3>
+                <div class="chart-wrapper" id="institutionChartBox" style="align-items: stretch;"></div>
+            </div>
+        </div>
+
+        <!-- 3. 資料管理功能區 -->
+        <div class="mgmt-grid">
+            <!-- 左側：現金帳戶 -->
+            <div class="card">
+                <div class="section-header">
+                    <h2>🏦 銀行與券商現金帳戶</h2>
+                </div>
+                <form onsubmit="addCashAccount(event)" class="form-row">
+                    <input type="text" id="cashName" placeholder="機構 (如: 富邦 活存)" required class="col-5">
+                    <select id="cashCurrency" class="col-3">
+                        <option value="TWD">TWD</option>
+                        <option value="USD">USD</option>
+                    </select>
+                    <input type="number" id="cashAmount" step="any" placeholder="餘額" required class="col-4">
+                    <button type="submit" class="btn-emerald col-12">+ 新增現金帳戶</button>
+                </form>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>帳戶名稱</th>
+                                <th class="text-right">原幣餘額</th>
+                                <th class="text-right">折合台幣</th>
+                                <th class="text-center">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cashTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 右側：股票庫存 -->
+            <div class="card">
+                <div class="section-header">
+                    <h2>📈 股票 / ETF 投資部位</h2>
+                    <span class="hint">台股加 .TW (如 2330.TW)，美股直接輸入代號 (如 VOO)</span>
+                </div>
+                <form onsubmit="addStockHolding(event)" class="form-row">
+                    <input type="text" id="stockBroker" placeholder="券商 (如: IBKR)" required class="col-3">
+                    <input type="text" id="stockSymbol" placeholder="代號 (2330.TW)" required class="col-3" style="text-transform: uppercase;">
+                    <input type="number" id="stockShares" step="any" placeholder="股數" required class="col-3">
+                    <input type="number" id="stockCost" step="any" placeholder="均價(原幣)" required class="col-3">
+                    <button type="submit" class="btn-indigo col-12">+ 新增投資部位</button>
+                </form>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>券商 / 代號</th>
+                                <th class="text-right">股數</th>
+                                <th class="text-right">現價 / 均價</th>
+                                <th class="text-right">市值 (TWD)</th>
+                                <th class="text-right">損益 (%)</th>
+                                <th class="text-center">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stockTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const defaultData = {
+            usdToTwd: 32.5,
+            cashAccounts: [
+                { id: 1, name: '台灣銀行 活存', currency: 'TWD', amount: 450000 },
+                { id: 2, name: '富邦銀行 美金帳戶', currency: 'USD', amount: 8000 },
+                { id: 3, name: 'IBKR 閒置現金', currency: 'USD', amount: 3500 },
+                { id: 4, name: 'Firstrade 現金', currency: 'USD', amount: 1200 }
+            ],
+            holdings: [
+                { id: 101, broker: '元大證券', symbol: '0050.TW', shares: 3000, avgCost: 165.0, currentPrice: 195.0, currency: 'TWD' },
+                { id: 102, broker: 'IBKR', symbol: 'VOO', shares: 25, avgCost: 440.0, currentPrice: 535.0, currency: 'USD' },
+                { id: 103, broker: 'Firstrade', symbol: 'NVDA', shares: 40, avgCost: 95.0, currentPrice: 138.0, currency: 'USD' }
+            ]
+        };
+
+        let appData = JSON.parse(localStorage.getItem('wealthOS_data')) || defaultData;
+
+        function saveData() {
+            localStorage.setItem('wealthOS_data', JSON.stringify(appData));
+        }
+
+        async function fetchAllPrices() {
+            const statusEl = document.getElementById('lastUpdated');
+            statusEl.innerText = '正在更新即時匯率與台美股報價...';
+
+            // 1. 抓取即時 USD/TWD 匯率
+            try {
+                const rateRes = await fetch('https://open.er-api.com/v6/latest/USD');
+                const rateData = await rateRes.json();
+                if (rateData && rateData.rates && rateData.rates.TWD) {
+                    appData.usdToTwd = parseFloat(rateData.rates.TWD.toFixed(2));
+                    document.getElementById('usdRateInput').value = appData.usdToTwd;
+                }
+            } catch (e) {
+                console.warn('匯率更新失敗，使用目前設定值', e);
+            }
+
+            // 2. 抓取 Yahoo Finance 即時股價 (透過公開 CORS Proxy)
+            for (let item of appData.holdings) {
+                try {
+                    const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(item.symbol)}?interval=1d&range=1d`;
+                    const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`;
+                    const res = await fetch(proxyUrl);
+                    const json = await res.json();
+                    const yahooData = JSON.parse(json.contents);
+                    const price = yahooData.chart.result[0].meta.regularMarketPrice;
+                    if (price) {
+                        item.currentPrice = price;
+                        item.currency = (item.symbol.endsWith('.TW') || item.symbol.endsWith('.TWO')) ? 'TWD' : 'USD';
+                    }
+                } catch (e) {
+                    console.warn(`無法取得 ${item.symbol} 報價，保留舊報價`, e);
+                }
+            }
+
+            saveData();
+            renderAll();
+            const now = new Date();
+            statusEl.innerText = `最後更新時間：${now.toLocaleTimeString()} (匯率 1 USD = ${appData.usdToTwd} TWD)`;
+        }
+
+        function manualRateChange() {
+            const val = parseFloat(document.getElementById('usdRateInput').value);
+            if (val > 0) {
+                appData.usdToTwd = val;
+                saveData();
+                renderAll();
+            }
+        }
+
+        function addCashAccount(e) {
+            e.preventDefault();
+            const name = document.getElementById('cashName').value.trim();
+            const currency = document.getElementById('cashCurrency').value;
+            const amount = parseFloat(document.getElementById('cashAmount').value);
+            appData.cashAccounts.push({ id: Date.now(), name, currency, amount });
+            e.target.reset();
+            saveData();
+            renderAll();
+        }
+
+        function editCash(id) {
+            const acc = appData.cashAccounts.find(a => a.id === id);
+            if (!acc) return;
+            const newAmt = prompt(`修改「${acc.name}」的 ${acc.currency} 餘額：`, acc.amount);
+            if (newAmt !== null && !isNaN(parseFloat(newAmt))) {
+                acc.amount = parseFloat(newAmt);
+                saveData();
+                renderAll();
+            }
+        }
+
+        function deleteCash(id) {
+            if (!confirm('確定要刪除此帳戶嗎？')) return;
+            appData.cashAccounts = appData.cashAccounts.filter(a => a.id !== id);
+            saveData();
+            renderAll();
+        }
+
+        async function addStockHolding(e) {
+            e.preventDefault();
+            const broker = document.getElementById('stockBroker').value.trim();
+            const symbol = document.getElementById('stockSymbol').value.trim().toUpperCase();
+            const shares = parseFloat(document.getElementById('stockShares').value);
+            const avgCost = parseFloat(document.getElementById('stockCost').value);
+            const currency = (symbol.endsWith('.TW') || symbol.endsWith('.TWO')) ? 'TWD' : 'USD';
+
+            appData.holdings.push({
+                id: Date.now(), broker, symbol, shares, avgCost, currentPrice: avgCost, currency
+            });
+            e.target.reset();
+            saveData();
+            renderAll();
+            fetchAllPrices();
+        }
+
+        function editStock(id) {
+            const item = appData.holdings.find(h => h.id === id);
+            if (!item) return;
+            const newShares = prompt(`修改「${item.symbol}」持有股數：`, item.shares);
+            if (newShares !== null && !isNaN(parseFloat(newShares))) {
+                item.shares = parseFloat(newShares);
+                const newCost = prompt(`修改「${item.symbol}」平均成本 (${item.currency})：`, item.avgCost);
+                if (newCost !== null && !isNaN(parseFloat(newCost))) {
+                    item.avgCost = parseFloat(newCost);
+                }
+                const newPrice = prompt(`修改「${item.symbol}」目前市價 (${item.currency}) [若自動抓價失敗可手動填]：`, item.currentPrice);
+                if (newPrice !== null && !isNaN(parseFloat(newPrice))) {
+                    item.currentPrice = parseFloat(newPrice);
+                }
+                saveData();
+                renderAll();
+            }
+        }
+
+        function deleteStock(id) {
+            if (!confirm('確定要刪除此投資部位嗎？')) return;
+            appData.holdings = appData.holdings.filter(h => h.id !== id);
+            saveData();
+            renderAll();
+        }
+
+        const fmtTWD = (num) => 'NT$ ' + Math.round(num).toLocaleString();
+        const fmtNum = (num) => num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        function renderDonutSVG(containerId, items) {
+            const container = document.getElementById(containerId);
+            const total = items.reduce((sum, i) => sum + i.value, 0);
+            if (total <= 0) {
+                container.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem;">尚無資產數據</div>';
+                return;
+            }
+            const size = 180;
+            const strokeWidth = 28;
+            const radius = (size - strokeWidth) / 2;
+            const circumference = 2 * Math.PI * radius;
+            let cumulativePercent = 0;
+
+            let circlesHtml = '';
+            items.forEach(item => {
+                const percent = item.value / total;
+                const dashArray = `${percent * circumference} ${circumference}`;
+                const dashOffset = -cumulativePercent * circumference;
+                cumulativePercent += percent;
+                circlesHtml += `<circle cx="${size/2}" cy="${size/2}" r="${radius}" fill="transparent"
+                    stroke="${item.color}" stroke-width="${strokeWidth}"
+                    stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}"
+                    transform="rotate(-90 ${size/2} ${size/2})" />`;
+            });
+
+            const legendHtml = items.map(item => {
+                const pct = ((item.value / total) * 100).toFixed(1);
+                return `<div class="legend-item">
+                    <span class="legend-swatch" style="background:${item.color};"></span>
+                    <span>${item.label}: <strong>${pct}%</strong></span>
+                </div>`;
+            }).join('');
+
+            container.innerHTML = `
+                <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+                    ${circlesHtml}
+                </svg>
+                <div class="legend">${legendHtml}</div>
+            `;
+        }
+
+        function renderBarChart(containerId, institutionMap) {
+            const container = document.getElementById(containerId);
+            const sorted = Object.entries(institutionMap).sort((a, b) => b[1] - a[1]);
+            if (sorted.length === 0) {
+                container.innerHTML = '<div style="color: var(--text-muted); font-size: 0.85rem; text-align:center;">尚無機構數據</div>';
+                return;
+            }
+            const maxVal = Math.max(...sorted.map(s => s[1]), 1);
+            const barsHtml = sorted.map(([name, val]) => {
+                const widthPct = Math.max((val / maxVal) * 100, 2);
+                return `
+                    <div style="margin-bottom: 0.85rem;">
+                        <div style="display:flex; justify-content:space-between; font-size:0.82rem; margin-bottom:0.25rem;">
+                            <span style="color:#e5e7eb; font-weight:500;">${name}</span>
+                            <span style="color:#9ca3af;">${fmtTWD(val)}</span>
+                        </div>
+                        <div style="width:100%; background:#1f2937; height:10px; border-radius:999px; overflow:hidden;">
+                            <div style="width:${widthPct}%; background:linear-gradient(90deg, #3b82f6, #6366f1); height:100%; border-radius:999px;"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            container.innerHTML = `<div style="width:100%;">${barsHtml}</div>`;
+        }
+
+        function renderAll() {
+            const rate = appData.usdToTwd;
+            document.getElementById('usdRateInput').value = rate;
+
+            let totalCashTWD = 0;
+            let totalTwdAssets = 0;
+            let totalUsdAssetsInTwd = 0;
+            let institutionMap = {};
+
+            const cashTbody = document.getElementById('cashTableBody');
+            cashTbody.innerHTML = '';
+            appData.cashAccounts.forEach(acc => {
+                const twdVal = acc.currency === 'USD' ? acc.amount * rate : acc.amount;
+                totalCashTWD += twdVal;
+                if (acc.currency === 'TWD') totalTwdAssets += twdVal;
+                else totalUsdAssetsInTwd += twdVal;
+
+                const instKey = acc.name.split(' ')[0];
+                institutionMap[instKey] = (institutionMap[instKey] || 0) + twdVal;
+
+                cashTbody.innerHTML += `
+                    <tr>
+                        <td><strong>${acc.name}</strong></td>
+                        <td class="text-right"><span class="badge">${acc.currency}</span> ${acc.amount.toLocaleString()}</td>
+                        <td class="text-right" style="color:#e5e7eb;">${fmtTWD(twdVal)}</td>
+                        <td class="text-center">
+                            <button class="action-btn" onclick="editCash(${acc.id})">編輯</button>
+                            <button class="action-btn del" onclick="deleteCash(${acc.id})">刪除</button>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            let totalInvestTWD = 0;
+            let totalInvestCostTWD = 0;
+            const stockTbody = document.getElementById('stockTableBody');
+            stockTbody.innerHTML = '';
+
+            appData.holdings.forEach(h => {
+                const multiplier = h.currency === 'USD' ? rate : 1;
+                const mktValTWD = h.shares * h.currentPrice * multiplier;
+                const costValTWD = h.shares * h.avgCost * multiplier;
+                const pnlTWD = mktValTWD - costValTWD;
+                const pnlPct = costValTWD > 0 ? (pnlTWD / costValTWD) * 100 : 0;
+
+                totalInvestTWD += mktValTWD;
+                totalInvestCostTWD += costValTWD;
+
+                if (h.currency === 'TWD') totalTwdAssets += mktValTWD;
+                else totalUsdAssetsInTwd += mktValTWD;
+
+                institutionMap[h.broker] = (institutionMap[h.broker] || 0) + mktValTWD;
+
+                const pnlClass = pnlTWD >= 0 ? 'text-emerald' : 'text-rose';
+                const sign = pnlTWD >= 0 ? '+' : '';
+
+                stockTbody.innerHTML += `
+                    <tr>
+                        <td>
+                            <div style="font-weight:600;">${h.symbol}</div>
+                            <div style="font-size:0.75rem; color:var(--text-muted);">${h.broker}</div>
+                        </td>
+                        <td class="text-right">${h.shares.toLocaleString()}</td>
+                        <td class="text-right">
+                            <div>${fmtNum(h.currentPrice)} <span style="font-size:0.7rem; color:var(--text-muted);">${h.currency}</span></div>
+                            <div style="font-size:0.75rem; color:var(--text-muted);">均 ${fmtNum(h.avgCost)}</div>
+                        </td>
+                        <td class="text-right" style="font-weight:500;">${fmtTWD(mktValTWD)}</td>
+                        <td class="text-right ${pnlClass}">
+                            <div>${sign}${fmtTWD(pnlTWD)}</div>
+                            <div style="font-size:0.75rem;">${sign}${pnlPct.toFixed(2)}%</div>
+                        </td>
+                        <td class="text-center">
+                            <button class="action-btn" onclick="editStock(${h.id})">編輯</button>
+                            <button class="action-btn del" onclick="deleteStock(${h.id})">刪除</button>
+                        </td>
+                    </tr>
+                `;
+            });
+
+            const totalAssets = totalCashTWD + totalInvestTWD;
+            const cashRatio = totalAssets > 0 ? (totalCashTWD / totalAssets) * 100 : 0;
+            const investRatio = totalAssets > 0 ? (totalInvestTWD / totalAssets) * 100 : 0;
+            const totalPnL = totalInvestTWD - totalInvestCostTWD;
+            const totalReturnPct = totalInvestCostTWD > 0 ? (totalPnL / totalInvestCostTWD) * 100 : 0;
+
+            document.getElementById('totalNetWorth').innerText = fmtTWD(totalAssets);
+            document.getElementById('totalUsdEquiv').innerText = `約 $${Math.round(totalAssets / rate).toLocaleString()} USD`;
+
+            document.getElementById('cashRatio').innerText = `${cashRatio.toFixed(1)}%`;
+            document.getElementById('totalCashAmount').innerText = `現金總額: ${fmtTWD(totalCashTWD)}`;
+
+            document.getElementById('totalInvestValue').innerText = fmtTWD(totalInvestTWD);
+            document.getElementById('investRatio').innerText = `佔總資產 ${investRatio.toFixed(1)}%`;
+
+            const pnlEl = document.getElementById('totalPnL');
+            const retEl = document.getElementById('totalReturnPct');
+            const pnlSign = totalPnL >= 0 ? '+' : '';
+            pnlEl.innerText = `${pnlSign}${fmtTWD(totalPnL)}`;
+            pnlEl.className = `kpi-value ${totalPnL >= 0 ? 'text-emerald' : 'text-rose'}`;
+            retEl.innerText = `總投資報酬率: ${pnlSign}${totalReturnPct.toFixed(2)}%`;
+            retEl.className = `kpi-sub ${totalPnL >= 0 ? 'text-emerald' : 'text-rose'}`;
+
+            renderDonutSVG('typeChartBox', [
+                { label: '現金部位', value: totalCashTWD, color: '#38bdf8' },
+                { label: '投資部位', value: totalInvestTWD, color: '#818cf8' }
+            ]);
+
+            renderDonutSVG('currencyChartBox', [
+                { label: '台幣資產 (TWD)', value: totalTwdAssets, color: '#34d399' },
+                { label: '美金資產 (USD)', value: totalUsdAssetsInTwd, color: '#fbbf24' }
+            ]);
+
+            renderBarChart('institutionChartBox', institutionMap);
+        }
+
+        function exportJSON() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appData, null, 2));
+            const dlAnchor = document.createElement('a');
+            dlAnchor.setAttribute("href", dataStr);
+            dlAnchor.setAttribute("download", `WealthOS_Backup_${new Date().toISOString().slice(0,10)}.json`);
+            document.body.appendChild(dlAnchor);
+            dlAnchor.click();
+            dlAnchor.remove();
+        }
+
+        function importJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (parsed.cashAccounts && parsed.holdings) {
+                        appData = parsed;
+                        saveData();
+                        renderAll();
+                        alert('備份資料匯入成功！');
+                    } else {
+                        alert('JSON 結構不符，請確認為本系統匯出的備份檔。');
+                    }
+                } catch (err) {
+                    alert('檔案格式錯誤，請確認為有效的 JSON 備份檔。');
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        renderAll();
+        fetchAllPrices();
+    </script>
+</body>
+</html>
