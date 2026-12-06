@@ -122,6 +122,7 @@
         }
         .action-btn:hover { color: #fff; border-color: #6b7280; }
         .action-btn.del:hover { color: var(--accent-rose); border-color: var(--accent-rose); }
+        .rate-input { width: 60px; text-align: right; padding: 0.2rem 0.3rem; font-size: 0.8rem; }
     </style>
 </head>
 <body>
@@ -137,6 +138,7 @@
                     <input type="number" id="usdRateInput" step="0.01" onchange="manualRateChange()">
                 </div>
                 <button class="btn-primary" onclick="fetchAllPrices()">↻ 更新報價</button>
+                <button class="btn-secondary" onclick="updateSuggestedRates()">↻ 更新建議利率</button>
                 <button class="btn-secondary" onclick="exportJSON()">匯出備份</button>
                 <label class="btn-secondary btn-label">
                     匯入還原
@@ -191,14 +193,16 @@
             <div class="card">
                 <div class="section-header">
                     <h2>🏦 銀行與券商現金帳戶</h2>
+                    <span class="hint">年利率可直接修改。每月 5 號自動計入上月利息</span>
                 </div>
                 <form onsubmit="addCashAccount(event)" class="form-row">
-                    <input type="text" id="cashName" placeholder="機構 (如: 富邦 活存)" required class="col-5">
-                    <select id="cashCurrency" class="col-3">
+                    <input type="text" id="cashName" placeholder="機構 (如: 富邦 活存)" required class="col-4">
+                    <select id="cashCurrency" class="col-2">
                         <option value="TWD">TWD</option>
                         <option value="USD">USD</option>
                     </select>
-                    <input type="number" id="cashAmount" step="any" placeholder="餘額" required class="col-4">
+                    <input type="number" id="cashAmount" step="any" placeholder="餘額" required class="col-3">
+                    <input type="number" id="cashRate" step="0.001" placeholder="年利率%" required class="col-3" value="0">
                     <button type="submit" class="btn-emerald col-12">+ 新增現金帳戶</button>
                 </form>
                 <div class="table-wrap">
@@ -207,6 +211,7 @@
                             <tr>
                                 <th>帳戶名稱</th>
                                 <th class="text-right">原幣餘額</th>
+                                <th class="text-right">年利率 (%)</th>
                                 <th class="text-right">折合台幣</th>
                                 <th class="text-center">操作</th>
                             </tr>
@@ -249,13 +254,29 @@
     </div>
 
     <script>
+        const suggestedRates = {
+            '台灣銀行數位帳戶': 2.075,
+            '國泰銀行': 1.5,
+            '永豐銀行數位帳戶': 1.5,
+            '聯邦銀行數位帳戶': 1.5,
+            '華南銀行數位帳戶': 1.8,
+            '台灣企銀數位帳戶': 2.1,
+            'IBKR銀透證券': 3.39,
+            'Firstrade第一證券': 0.2
+        };
+
         const defaultData = {
             usdToTwd: 32.5,
+            lastInterestApplied: null, // ISO date string of last month interest was applied
             cashAccounts: [
-                { id: 1, name: '台灣銀行 活存', currency: 'TWD', amount: 450000 },
-                { id: 2, name: '富邦銀行 美金帳戶', currency: 'USD', amount: 8000 },
-                { id: 3, name: 'IBKR 閒置現金', currency: 'USD', amount: 3500 },
-                { id: 4, name: 'Firstrade 現金', currency: 'USD', amount: 1200 }
+                { id: 1, name: '台灣銀行數位帳戶', currency: 'TWD', amount: 200000, annualRate: 2.075 },
+                { id: 2, name: '國泰銀行', currency: 'TWD', amount: 150000, annualRate: 1.5 },
+                { id: 3, name: '永豐銀行數位帳戶', currency: 'TWD', amount: 100000, annualRate: 1.5 },
+                { id: 4, name: '聯邦銀行數位帳戶', currency: 'TWD', amount: 80000, annualRate: 1.5 },
+                { id: 5, name: '華南銀行數位帳戶', currency: 'TWD', amount: 120000, annualRate: 1.8 },
+                { id: 6, name: '台灣企銀數位帳戶', currency: 'TWD', amount: 90000, annualRate: 2.1 },
+                { id: 7, name: 'IBKR銀透證券', currency: 'USD', amount: 5000, annualRate: 3.39 },
+                { id: 8, name: 'Firstrade第一證券', currency: 'USD', amount: 2000, annualRate: 0.2 }
             ],
             holdings: [
                 { id: 101, broker: '元大證券', symbol: '0050.TW', shares: 3000, avgCost: 165.0, currentPrice: 195.0, currency: 'TWD' },
@@ -266,8 +287,65 @@
 
         let appData = JSON.parse(localStorage.getItem('wealthOS_data')) || defaultData;
 
+        // Ensure new fields exist for older saved data
+        if (!appData.lastInterestApplied) appData.lastInterestApplied = null;
+        appData.cashAccounts.forEach(acc => {
+            if (acc.annualRate === undefined) acc.annualRate = 0;
+        });
+
         function saveData() {
             localStorage.setItem('wealthOS_data', JSON.stringify(appData));
+        }
+
+        function checkAndApplyMonthlyInterest() {
+            const now = new Date();
+            const currentYear = now.getFullYear();
+            const currentMonth = now.getMonth(); // 0-based
+            const day = now.getDate();
+
+            // Only apply on or after the 5th
+            if (day < 5) return;
+
+            const lastApplied = appData.lastInterestApplied ? new Date(appData.lastInterestApplied) : null;
+            // Target: previous month's interest applied if not yet done this month
+            const targetMonth = currentMonth; // We apply for previous month on the 5th
+            const shouldApply = !lastApplied || 
+                lastApplied.getFullYear() < currentYear || 
+                (lastApplied.getFullYear() === currentYear && lastApplied.getMonth() < currentMonth);
+
+            if (shouldApply) {
+                let applied = false;
+                appData.cashAccounts.forEach(acc => {
+                    if (acc.annualRate > 0 && acc.amount > 0) {
+                        // Simple monthly interest: amount * (rate/100) / 12
+                        const monthlyInterest = acc.amount * (acc.annualRate / 100) / 12;
+                        acc.amount = Math.round((acc.amount + monthlyInterest) * 100) / 100; // round to 2 decimals
+                        applied = true;
+                    }
+                });
+                if (applied) {
+                    appData.lastInterestApplied = now.toISOString();
+                    saveData();
+                    alert(`已於 ${now.toLocaleDateString()} 自動計入上月利息（每月 5 號後執行）`);
+                }
+            }
+        }
+
+        function updateSuggestedRates() {
+            let updated = 0;
+            appData.cashAccounts.forEach(acc => {
+                if (suggestedRates[acc.name] !== undefined) {
+                    acc.annualRate = suggestedRates[acc.name];
+                    updated++;
+                }
+            });
+            if (updated > 0) {
+                saveData();
+                renderAll();
+                alert(`已更新 ${updated} 個帳戶的建議年利率（可再手動微調）`);
+            } else {
+                alert('沒有找到可更新的預設銀行名稱。');
+            }
         }
 
         async function fetchAllPrices() {
@@ -324,7 +402,8 @@
             const name = document.getElementById('cashName').value.trim();
             const currency = document.getElementById('cashCurrency').value;
             const amount = parseFloat(document.getElementById('cashAmount').value);
-            appData.cashAccounts.push({ id: Date.now(), name, currency, amount });
+            const annualRate = parseFloat(document.getElementById('cashRate').value) || 0;
+            appData.cashAccounts.push({ id: Date.now(), name, currency, amount, annualRate });
             e.target.reset();
             saveData();
             renderAll();
@@ -336,6 +415,17 @@
             const newAmt = prompt(`修改「${acc.name}」的 ${acc.currency} 餘額：`, acc.amount);
             if (newAmt !== null && !isNaN(parseFloat(newAmt))) {
                 acc.amount = parseFloat(newAmt);
+                saveData();
+                renderAll();
+            }
+        }
+
+        function editRate(id) {
+            const acc = appData.cashAccounts.find(a => a.id === id);
+            if (!acc) return;
+            const newRate = prompt(`修改「${acc.name}」的年利率 (%)：`, acc.annualRate);
+            if (newRate !== null && !isNaN(parseFloat(newRate))) {
+                acc.annualRate = parseFloat(newRate);
                 saveData();
                 renderAll();
             }
@@ -484,9 +574,13 @@
                     <tr>
                         <td><strong>${acc.name}</strong></td>
                         <td class="text-right"><span class="badge">${acc.currency}</span> ${acc.amount.toLocaleString()}</td>
+                        <td class="text-right">
+                            <input type="number" step="0.001" value="${acc.annualRate}" 
+                                   class="rate-input" onchange="updateRateInline(${acc.id}, this.value)">
+                        </td>
                         <td class="text-right" style="color:#e5e7eb;">${fmtTWD(twdVal)}</td>
                         <td class="text-center">
-                            <button class="action-btn" onclick="editCash(${acc.id})">編輯</button>
+                            <button class="action-btn" onclick="editCash(${acc.id})">編輯餘額</button>
                             <button class="action-btn del" onclick="deleteCash(${acc.id})">刪除</button>
                         </td>
                     </tr>
@@ -576,6 +670,14 @@
             renderBarChart('institutionChartBox', institutionMap);
         }
 
+        function updateRateInline(id, value) {
+            const acc = appData.cashAccounts.find(a => a.id === id);
+            if (acc) {
+                acc.annualRate = parseFloat(value) || 0;
+                saveData();
+            }
+        }
+
         function exportJSON() {
             const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appData, null, 2));
             const dlAnchor = document.createElement('a');
@@ -595,6 +697,11 @@
                     const parsed = JSON.parse(e.target.result);
                     if (parsed.cashAccounts && parsed.holdings) {
                         appData = parsed;
+                        // ensure fields
+                        if (!appData.lastInterestApplied) appData.lastInterestApplied = null;
+                        appData.cashAccounts.forEach(acc => {
+                            if (acc.annualRate === undefined) acc.annualRate = 0;
+                        });
                         saveData();
                         renderAll();
                         alert('備份資料匯入成功！');
@@ -609,6 +716,8 @@
             event.target.value = '';
         }
 
+        // Initialize
+        checkAndApplyMonthlyInterest();
         renderAll();
         fetchAllPrices();
     </script>
