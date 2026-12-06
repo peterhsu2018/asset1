@@ -624,6 +624,7 @@
         }
 
         function renderAll() {
+            try {
             const rates = appData.rates || { USD: 32.5, AUD: 21.5, JPY: 0.22 };
             const toTWD = (amount, currency) => {
                 if (currency === 'TWD') return amount;
@@ -719,7 +720,7 @@
             const totalReturnPct = totalInvestCostTWD > 0 ? (totalPnL / totalInvestCostTWD) * 100 : 0;
 
             document.getElementById('totalNetWorth').innerText = fmtTWD(totalAssets);
-            document.getElementById('totalUsdEquiv').innerText = `約 $${Math.round(totalAssets / rate).toLocaleString()} USD`;
+            document.getElementById('totalUsdEquiv').innerText = `約 $${Math.round(totalAssets / (rates.USD || 32.5)).toLocaleString()} USD`;
 
             document.getElementById('cashRatio').innerText = `${cashRatio.toFixed(1)}%`;
             document.getElementById('totalCashAmount').innerText = `現金總額: ${fmtTWD(totalCashTWD)}`;
@@ -746,6 +747,9 @@
             ]);
 
             renderBarChart('institutionChartBox', institutionMap);
+            } catch (err) {
+                console.error('renderAll 錯誤：', err);
+            }
         }
 
         function updateRateInline(id, value) {
