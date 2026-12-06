@@ -225,13 +225,14 @@
             <div class="card">
                 <div class="section-header">
                     <h2>📈 股票 / ETF 投資部位</h2>
-                    <span class="hint">直接輸入代號即可，例如：VWRA、2330、BRK.B、VOO（系統會自動查找正確代號）</span>
+                    <span class="hint">直接輸入代號即可。均價=成本，現價=目前市價。只填現價時，均價會先預設跟現價相同。</span>
                 </div>
                 <form onsubmit="addStockHolding(event)" class="form-row">
                     <input type="text" id="stockBroker" placeholder="券商 (如: IBKR)" required class="col-3">
-                    <input type="text" id="stockSymbol" placeholder="代號 (2330.TW 或 BRK-B)" required class="col-3" style="text-transform: uppercase;">
-                    <input type="number" id="stockShares" step="any" placeholder="股數" required class="col-3">
-                    <input type="number" id="stockCost" step="any" placeholder="均價(選填)" class="col-3">
+                    <input type="text" id="stockSymbol" placeholder="代號 (VWRA / 2330 / BRK.B)" required class="col-2" style="text-transform: uppercase;">
+                    <input type="number" id="stockShares" step="any" placeholder="股數" required class="col-2">
+                    <input type="number" id="stockCost" step="any" placeholder="均價(成本)" class="col-2">
+                    <input type="number" id="stockPrice" step="any" placeholder="現價(市價)" class="col-2">
                     <button type="submit" class="btn-indigo col-12">+ 新增投資部位</button>
                 </form>
                 <div class="table-wrap">
@@ -479,15 +480,27 @@
             let rawSymbol = document.getElementById('stockSymbol').value.trim().toUpperCase();
             const shares = parseFloat(document.getElementById('stockShares').value);
             const avgCostInput = document.getElementById('stockCost').value;
-            const avgCost = avgCostInput ? parseFloat(avgCostInput) : 0;
+            const currentPriceInput = document.getElementById('stockPrice').value;
 
             // Auto-resolve correct Yahoo symbol
             const symbol = await resolveYahooSymbol(rawSymbol);
 
+            let avgCost = avgCostInput ? parseFloat(avgCostInput) : 0;
+            let currentPrice = currentPriceInput ? parseFloat(currentPriceInput) : 0;
+
+            // If only current price is filled, default avgCost to it
+            if (!avgCost && currentPrice) {
+                avgCost = currentPrice;
+            }
+            // If only avgCost is filled, default currentPrice to it
+            if (!currentPrice && avgCost) {
+                currentPrice = avgCost;
+            }
+
             const currency = (symbol.endsWith('.TW') || symbol.endsWith('.TWO') || symbol.endsWith('-TW') || symbol.endsWith('-TWO')) ? 'TWD' : 'USD';
 
             appData.holdings.push({
-                id: Date.now(), broker, symbol, shares, avgCost, currentPrice: avgCost || 0, currency
+                id: Date.now(), broker, symbol, shares, avgCost, currentPrice, currency
             });
             e.target.reset();
             saveData();
