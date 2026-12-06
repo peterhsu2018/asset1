@@ -384,54 +384,61 @@
 
         async function fetchAllPrices() {
             const statusEl = document.getElementById('lastUpdated');
-            statusEl.innerText = '正在更新即時匯率與台美股報價...';
+            statusEl.innerText = '正在更新即時匯率與報價...';
 
-            // 1. 抓取即時匯率 (USD/AUD/JPY → TWD)
             try {
-                const rateRes = await fetch('https://open.er-api.com/v6/latest/USD');
-                const rateData = await rateRes.json();
-                if (rateData && rateData.rates) {
-                    const twd = rateData.rates.TWD;
-                    if (twd) {
+                // 確保 rates 物件存在
+                if (!appData.rates) appData.rates = { USD: 32.5, AUD: 21.5, JPY: 0.22 };
+
+                // 1. 抓取即時匯率
+                try {
+                    const rateRes = await fetch('https://open.er-api.com/v6/latest/USD');
+                    const rateData = await rateRes.json();
+                    if (rateData && rateData.rates && rateData.rates.TWD) {
+                        const twd = rateData.rates.TWD;
                         appData.rates.USD = parseFloat(twd.toFixed(2));
                         appData.rates.AUD = parseFloat((twd / rateData.rates.AUD).toFixed(2));
                         appData.rates.JPY = parseFloat((twd / rateData.rates.JPY).toFixed(4));
                     }
-                }
-            } catch (e) {
-                console.warn('匯率更新失敗，使用目前設定值', e);
-            }
-
-            // 2. 抓取 Yahoo Finance 即時股價
-            for (let item of appData.holdings) {
-                try {
-                    // Normalize symbol for Yahoo Finance
-                    let yahooSymbol = item.symbol.toUpperCase();
-                    // Keep exchange suffixes (.L, .TW, .TWO, .HK etc.), convert share-class dots only
-                    if (!yahooSymbol.match(/\.(L|TW|TWO|HK|SS|SZ|KS|T|DE|PA|AS|SW|MI|MC|BR|MX|TO|V|AX|NZ|SI)$/i)) {
-                        yahooSymbol = yahooSymbol.replace(/\./g, '-');
-                    }
-                    const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1d`;
-                    // 使用較穩定的 CORS 代理
-                    const proxyUrl = `https://proxy.cors.dev/${targetUrl}`;
-                    const res = await fetch(proxyUrl);
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                    const yahooData = await res.json();
-                    const price = yahooData?.chart?.result?.[0]?.meta?.regularMarketPrice;
-                    if (price) {
-                        item.currentPrice = price;
-                        item.currency = (yahooSymbol.endsWith('-TW') || yahooSymbol.endsWith('-TWO') || item.symbol.endsWith('.TW') || item.symbol.endsWith('.TWO')) ? 'TWD' : 'USD';
-                    }
                 } catch (e) {
-                    console.warn(`無法取得 ${item.symbol} 報價：`, e.message || e);
+                    console.warn('匯率更新失敗，使用目前設定值', e);
                 }
-            }
 
-            saveData();
-            renderAll();
-            const now = new Date();
-            const r = appData.rates || {};
-            statusEl.innerText = `最後更新：${now.toLocaleTimeString()} (USD ${r.USD||'-'} / AUD ${r.AUD||'-'} / JPY ${r.JPY||'-'})`;
+                // 2. 抓取 Yahoo Finance 即時股價
+                for (let item of appData.holdings) {
+                    try {
+                        let yahooSymbol = item.symbol.toUpperCase();
+                        if (!yahooSymbol.match(/\.(L|TW|TWO|HK|SS|SZ|KS|T|DE|PA|AS|SW|MI|MC|BR|MX|TO|V|AX|NZ|SI)$/i)) {
+                            yahooSymbol = yahooSymbol.replace(/\./g, '-');
+                        }
+                        const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=1d&range=1d`;
+                        const proxyUrl = `https://proxy.cors.dev/${targetUrl}`;
+                        const res = await fetch(proxyUrl);
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const yahooData = await res.json();
+                        const price = yahooData?.chart?.result?.[0]?.meta?.regularMarketPrice;
+                        if (price) {
+                            item.currentPrice = price;
+                            // Better currency detection
+                            if (yahooSymbol.endsWith('.TW') || yahooSymbol.endsWith('.TWO') || yahooSymbol.endsWith('-TW')) item.currency = 'TWD';
+                            else if (yahooSymbol.endsWith('.AX')) item.currency = 'AUD';
+                            else if (yahooSymbol.endsWith('.T')) item.currency = 'JPY';
+                            else item.currency = 'USD';
+                        }
+                    } catch (e) {
+                        console.warn(`無法取得 ${item.symbol} 報價：`, e.message || e);
+                    }
+                }
+
+                saveData();
+                renderAll();
+            } catch (err) {
+                console.error('更新過程發生錯誤：', err);
+            } finally {
+                const now = new Date();
+                const r = appData.rates || {};
+                statusEl.innerText = `最後更新：${now.toLocaleTimeString()} (USD ${r.USD||'-'} / AUD ${r.AUD||'-'} / JPY ${r.JPY||'-'})`;
+            }
         }
 
         function manualRateChange() {
